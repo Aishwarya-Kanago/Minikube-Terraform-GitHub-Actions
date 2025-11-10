@@ -1,0 +1,137 @@
+properties([
+    parameters([
+        string(
+            defaultValue: 'dev',
+            name: 'Environment',
+            description: 'Terraform tfvars file to use (e.g., dev, prod)'
+        ),
+        choice(
+            choices: ['plan', 'apply', 'destroy'],
+            name: 'Terraform_Action',
+            description: 'Select Terraform action to perform'
+        )
+    ])
+])
+
+pipeline {
+    agent any
+
+    environment {
+        REPO_URL = 'https://github.com/Aishwarya-Kanago/Minikube-Terraform-GitHub-Actions.git'
+        WORK_DIR = '/home/ubuntu/Minikube-Terraform-GitHub-Actions'
+        TF_DIR   = "${WORK_DIR}/minikube"
+    }
+
+    stages {
+
+        stage('Preparing') {
+            steps {
+                sh '''
+                    echo "Starting Minikube Terraform Pipeline..."
+                    echo "Environment: ${Environment}"
+                    echo "Action: ${Terraform_Action}"
+                '''
+            }
+        }
+
+        stage('Clone or Update Repository') {
+            steps {
+                script {
+                    sh '''
+                        cd /home/ubuntu
+                        if [ ! -d "Minikube-Terraform-GitHub-Actions" ]; then
+                            echo "Cloning repository for the first time..."
+                            git clone ${REPO_URL}
+                        else
+                            echo "Repository already exists. Pulling latest changes..."
+                            cd ${WORK_DIR}
+                            git pull
+                        fi
+                    '''
+                }
+            }
+        }
+
+        stage('Terraform Init') {
+            steps {
+                dir("${TF_DIR}") {
+                    sh '''
+                        echo "Initializing Terraform..."
+                        terraform init
+                    '''
+                }
+            }
+        }
+
+        stage('Terraform Validate') {
+            steps {
+                dir("${TF_DIR}") {
+                    sh '''
+                        echo "Validating Terraform configuration..."
+                        terraform validate
+                    '''
+                }
+            }
+        }
+
+        stage('Terraform Action') {
+            steps {
+                dir("${TF_DIR}") {
+                    script {
+                        if (params.Terraform_Action == 'plan') {
+                            sh '''
+                                echo "Running Terraform Plan..."
+                                terraform plan -var-file=${Environment}.tfvars
+                            '''
+                        } else if (params.Terraform_Action == 'apply') {
+                            sh '''
+                                echo "Applying Terraform configuration..."
+                                terraform apply -auto-approve -var-file=${Environment}.tfvars
+                            '''
+                        } else if (params.Terraform_Action == 'destroy') {
+                            sh '''
+                                echo "Destroying Terraform resources..."
+                                terraform destroy -auto-approve -var-file=${Environment}.tfvars
+                            '''
+                        } else {
+                            error "Invalid value for Terraform_Action: ${Terraform_Action}"
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Show Kubernetes Resources') {
+            when {
+                expression { params.Terraform_Action == 'apply' }
+            }
+            steps {
+                sh '''
+                    echo "Checking deployed Kubernetes resources..."
+                    kubectl get pods,svc -A
+                '''
+            }
+        }
+
+        stage('Display Nginx Service URL') {
+            when {
+                expression { params.Terraform_Action == 'apply' }
+            }
+            steps {
+                sh '''
+                    echo "Fetching Nginx Service URL from Minikube..."
+                    minikube service nginx-service -n dev-demo --url || echo "⚠️ Nginx service not found yet."
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "Terraform Pipeline completed successfully!"
+        }
+        failure {
+            echo "Terraform Pipeline failed. Please check the logs."
+        }
+    }
+}
