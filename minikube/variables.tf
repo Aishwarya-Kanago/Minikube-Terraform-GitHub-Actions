@@ -9,3 +9,9 @@ variable "replicas" {
   type        = number
   default     = 1
 }
+
+variable "kubeconfig_path" {
+  description = "Path to kubeconfig file"
+  type        = string
+  default     = "/var/lib/jenkins/.kube/config"
+}

@@ -14,5 +14,5 @@ terraform {
 }
 
 provider "kubernetes" {
-  config_path = "~/.kube/config"
+  config_path = pathexpand(var.kubeconfig_path)
 }
